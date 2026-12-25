@@ -17,6 +17,43 @@ projmap --version
 projmap --help
 ```
 
+## Register the `/diagram` command
+
+After installing the executable, register it with the target agent:
+
+```bash
+projmap install --agent claude --project .
+projmap install --agent codex --project .
+projmap install --agent copilot --project .
+projmap install --agent antigravity --project .
+projmap install --agent all --project .
+```
+
+The command creates MCP configuration and an agent command/skill. Reload or
+restart the agent after installation.
+
+Use `/diagram` in the agent:
+
+```text
+/diagram
+/diagram mermaid
+/diagram dot src
+/diagram graphml docs/architecture.graphml
+```
+
+Arguments:
+
+- No arguments: scan the current repository and return Mermaid.
+- First argument: `mermaid`, `json`, `graphml`, or `dot`.
+- Optional directory: a project root to scan.
+- Optional output path for file-oriented graph formats.
+
+The installer uses `--force` to replace an existing `projmap` MCP entry:
+
+```bash
+projmap install --agent all --project . --force
+```
+
 If the agent cannot find `projmap`, use `command -v projmap` and put the absolute
 path in its configuration.
 

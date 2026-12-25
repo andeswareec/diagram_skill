@@ -1,4 +1,4 @@
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use ignore::WalkBuilder;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -19,6 +19,36 @@ enum OutputFormat {
     Dot,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum Agent {
+    Claude,
+    Codex,
+    Copilot,
+    Antigravity,
+    All,
+}
+
+#[derive(Debug, Parser)]
+struct InstallArgs {
+    /// Agent or family of agents to configure
+    #[arg(long, value_enum, default_value = "all")]
+    agent: Agent,
+
+    /// Project directory for local agent configuration
+    #[arg(long, default_value = ".")]
+    project: PathBuf,
+
+    /// Replace an existing projmap configuration
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Debug, Subcommand)]
+enum CliCommand {
+    /// Register projmap MCP and skill files with an agent
+    Install(InstallArgs),
+}
+
 #[derive(Debug, Parser)]
 #[command(
     name = "projmap",
@@ -26,6 +56,9 @@ enum OutputFormat {
     about = "Generates a project graph from source code"
 )]
 struct Cli {
+    #[command(subcommand)]
+    command: Option<CliCommand>,
+
     /// Project directory to analyze
     #[arg(default_value = ".")]
     root: PathBuf,
@@ -1349,8 +1382,251 @@ fn run_mcp_server() -> io::Result<()> {
     Ok(())
 }
 
+const SKILL_CONTENT: &str = r#"---
+name: projmap
+description: Analyze repository structure, architecture, dependencies and graph data with the projmap MCP server.
+---
+
+# Project map
+
+Use the `projmap` MCP server before answering repository-wide architecture questions.
+
+## Workflow
+
+1. Use `scan_project` with the repository root.
+2. Prefer JSON for analysis and Mermaid or DOT for diagrams.
+3. Separate confirmed evidence from heuristics.
+4. Report architecture, languages, stack, key modules and dependencies.
+5. Mark architecture findings as low or medium confidence when the IR indicates that level.
+"#;
+
+const DIAGRAM_COMMAND_CONTENT: &str = r#"---
+description: Scan a project and generate a project diagram
+---
+
+# /diagram
+
+Generate a project diagram using the `projmap` MCP server.
+
+Arguments:
+- `root` (optional): project directory to scan. Default: current repository.
+- `format` (optional): `mermaid`, `json`, `graphml`, or `dot`. Default: `mermaid`.
+- `no-cache` (optional): add `no_cache: true` to force a fresh analysis.
+
+Workflow:
+1. Use `scan_project` with the requested root and format.
+2. For a visual answer, prefer Mermaid or DOT.
+3. Summarize confirmed stack, modules, dependencies and architecture evidence.
+4. Mark uncertain architecture findings instead of presenting them as facts.
+5. Link or return the generated graph in the final response.
+
+If no arguments are provided, scan the current repository and return a Mermaid diagram.
+"#;
+
+fn executable_path() -> Result<String, String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.canonicalize().ok())
+        .map(|path| path.to_string_lossy().replace('\\', "/"))
+        .ok_or_else(|| "cannot determine projmap executable path".to_string())
+}
+
+fn merge_json_mcp(
+    path: &Path,
+    root_key: &str,
+    executable: &str,
+    force: bool,
+) -> Result<(), String> {
+    let mut config = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+
+    let servers = config
+        .entry(root_key.to_string())
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or_else(|| format!("{} must be a JSON object", path.display()))?;
+
+    if servers.contains_key("projmap") && !force {
+        return Ok(());
+    }
+    servers.insert(
+        "projmap".to_string(),
+        if root_key == "servers" {
+            json!({
+                "type": "stdio",
+                "command": executable,
+                "args": ["--mcp"]
+            })
+        } else {
+            json!({
+                "command": executable,
+                "args": ["--mcp"]
+            })
+        },
+    );
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("create {}: {error}", parent.display()))?;
+    }
+    let serialized = serde_json::to_string_pretty(&Value::Object(config))
+        .map_err(|error| format!("serialize {}: {error}", path.display()))?;
+    fs::write(path, format!("{serialized}\n"))
+        .map_err(|error| format!("write {}: {error}", path.display()))
+}
+
+fn write_skill(path: &Path) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("create {}: {error}", parent.display()))?;
+    }
+    fs::write(path, SKILL_CONTENT).map_err(|error| format!("write {}: {error}", path.display()))
+}
+
+fn write_command(path: &Path) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("create {}: {error}", parent.display()))?;
+    }
+    fs::write(path, DIAGRAM_COMMAND_CONTENT)
+        .map_err(|error| format!("write {}: {error}", path.display()))
+}
+
+fn merge_codex_config(path: &Path, executable: &str, force: bool) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("create {}: {error}", parent.display()))?;
+    }
+    let mut text = fs::read_to_string(path).unwrap_or_default();
+    let header = "[mcp_servers.projmap]";
+    if text.contains(header) && !force {
+        return Ok(());
+    }
+
+    let block = format!(
+        "[mcp_servers.projmap]\ncommand = \"{}\"\nargs = [\"--mcp\"]\n",
+        executable.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    if text.contains(header) {
+        let start = text.find(header).unwrap_or(text.len());
+        let end = text[start..]
+            .find("\n[")
+            .map(|offset| start + offset)
+            .unwrap_or(text.len());
+        text.replace_range(start..end, block.trim_end());
+    } else {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&block);
+    }
+    fs::write(path, text).map_err(|error| format!("write {}: {error}", path.display()))
+}
+
+fn install_for_agent(agent: Agent, project: &Path, force: bool) -> Result<Vec<String>, String> {
+    let executable = executable_path()?;
+    let mut changes = Vec::new();
+    let agents = if agent == Agent::All {
+        vec![
+            Agent::Claude,
+            Agent::Codex,
+            Agent::Copilot,
+            Agent::Antigravity,
+        ]
+    } else {
+        vec![agent]
+    };
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+
+    for agent in agents {
+        match agent {
+            Agent::Claude => {
+                let config = project.join(".mcp.json");
+                merge_json_mcp(&config, "mcpServers", &executable, force)?;
+                let skill = project.join(".claude/skills/projmap/SKILL.md");
+                write_skill(&skill)?;
+                let command = project.join(".claude/commands/diagram.md");
+                write_command(&command)?;
+                changes.push(format!("{}: {}", agent_name(agent), config.display()));
+                changes.push(format!("{}: {}", agent_name(agent), skill.display()));
+                changes.push(format!("{}: {}", agent_name(agent), command.display()));
+            }
+            Agent::Codex => {
+                let config = home.join(".codex/config.toml");
+                merge_codex_config(&config, &executable, force)?;
+                let skill = home.join(".agents/skills/projmap/SKILL.md");
+                write_skill(&skill)?;
+                let command = home.join(".codex/prompts/diagram.md");
+                write_command(&command)?;
+                changes.push(format!("{}: {}", agent_name(agent), config.display()));
+                changes.push(format!("{}: {}", agent_name(agent), skill.display()));
+                changes.push(format!("{}: {}", agent_name(agent), command.display()));
+            }
+            Agent::Copilot => {
+                let config = project.join(".vscode/mcp.json");
+                merge_json_mcp(&config, "servers", &executable, force)?;
+                let skill = project.join(".github/skills/projmap/SKILL.md");
+                write_skill(&skill)?;
+                let command = project.join(".github/prompts/diagram.prompt.md");
+                write_command(&command)?;
+                changes.push(format!("{}: {}", agent_name(agent), config.display()));
+                changes.push(format!("{}: {}", agent_name(agent), skill.display()));
+                changes.push(format!("{}: {}", agent_name(agent), command.display()));
+            }
+            Agent::Antigravity => {
+                let config = project.join(".antigravity/mcp.json");
+                merge_json_mcp(&config, "mcpServers", &executable, force)?;
+                let skill = project.join(".antigravity/skills/projmap/SKILL.md");
+                write_skill(&skill)?;
+                let command = project.join(".antigravity/commands/diagram.md");
+                write_command(&command)?;
+                changes.push(format!("{}: {}", agent_name(agent), config.display()));
+                changes.push(format!("{}: {}", agent_name(agent), skill.display()));
+                changes.push(format!("{}: {}", agent_name(agent), command.display()));
+            }
+            Agent::All => unreachable!(),
+        }
+    }
+    Ok(changes)
+}
+
+fn agent_name(agent: Agent) -> &'static str {
+    match agent {
+        Agent::Claude => "Claude",
+        Agent::Codex => "Codex",
+        Agent::Copilot => "Copilot",
+        Agent::Antigravity => "Antigravity",
+        Agent::All => "All",
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
+    if let Some(CliCommand::Install(args)) = cli.command {
+        let project = args.project.canonicalize().unwrap_or(args.project);
+        match install_for_agent(args.agent, &project, args.force) {
+            Ok(changes) => {
+                println!("Registered projmap:");
+                for change in changes {
+                    println!("  {change}");
+                }
+                println!("Restart or reload the agent MCP connection.");
+            }
+            Err(error) => {
+                eprintln!("install: {error}");
+                exit(1);
+            }
+        }
+        return;
+    }
     if cli.mcp {
         if let Err(error) = run_mcp_server() {
             eprintln!("stdio: {error}");
@@ -1730,5 +2006,23 @@ pub fn build() {}
 
         let _ = fs::remove_dir_all(&first);
         let _ = fs::remove_dir_all(&second);
+    }
+
+    #[test]
+    fn installer_creates_mcp_and_slash_command_for_claude() {
+        let root = temp_project(&[]);
+        let changes = install_for_agent(Agent::Claude, &root, false).expect("Claude install");
+        assert!(!changes.is_empty());
+        assert!(root.join(".mcp.json").is_file());
+        assert!(root.join(".claude/skills/projmap/SKILL.md").is_file());
+        assert!(root.join(".claude/commands/diagram.md").is_file());
+
+        let command =
+            fs::read_to_string(root.join(".claude/commands/diagram.md")).expect("diagram command");
+        assert!(command.contains("/diagram"));
+        assert!(command.contains("scan_project"));
+        assert!(command.contains("mermaid"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

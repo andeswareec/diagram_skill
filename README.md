@@ -27,6 +27,28 @@ Install globally:
 cargo install --path .
 ```
 
+Register the executable and create the `/diagram` command for an agent:
+
+```bash
+projmap install --agent claude --project .
+projmap install --agent codex --project .
+projmap install --agent copilot --project .
+projmap install --agent antigravity --project .
+projmap install --agent all --project .
+```
+
+Use `--force` to replace an existing `projmap` entry. The installer also writes
+agent skill instructions and prints the exact MCP/configuration and command paths.
+
+Then reload the agent and run:
+
+```text
+/diagram
+/diagram mermaid
+/diagram dot src
+/diagram graphml docs/architecture.graphml
+```
+
 ## CLI
 
 ```text
