@@ -6,6 +6,15 @@ Copilot, Antigravity and other compatible agents.
 
 ## 1. Install the executable
 
+Recommended: run directly with npm/npx:
+
+```bash
+npx -y projmap-mcp --help
+npx -y projmap-mcp --mcp
+```
+
+Optional native installation:
+
 ```bash
 cargo install --git https://github.com/andeswareec/diagram_skill.git projmap
 ```
@@ -20,6 +29,16 @@ projmap --help
 ## Register the `/diagram` command
 
 After installing the executable, register it with the target agent:
+
+```bash
+npx -y projmap-mcp install --npx --agent claude --project .
+npx -y projmap-mcp install --npx --agent codex --project .
+npx -y projmap-mcp install --npx --agent copilot --project .
+npx -y projmap-mcp install --npx --agent antigravity --project .
+npx -y projmap-mcp install --npx --agent all --project .
+```
+
+For a native Cargo installation, use:
 
 ```bash
 projmap install --agent claude --project .
@@ -65,8 +84,8 @@ The repository includes `.mcp.json`:
 {
   "mcpServers": {
     "projmap": {
-      "command": "projmap",
-      "args": ["--mcp"]
+      "command": "npx",
+      "args": ["-y", "projmap-mcp", "--mcp"]
     }
   }
 }

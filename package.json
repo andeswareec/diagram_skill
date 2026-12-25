@@ -1,0 +1,36 @@
+{
+  "name": "projmap-mcp",
+  "version": "0.1.0",
+  "description": "Project graph scanner and MCP server for AI agents",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/andeswareec/diagram_skill.git"
+  },
+  "homepage": "https://github.com/andeswareec/diagram_skill",
+  "bin": {
+    "projmap-mcp": "bin/projmap.js",
+    "projmap": "bin/projmap.js"
+  },
+  "files": [
+    "bin/",
+    "scripts/",
+    "README.md",
+    "LICENSE",
+    "docs/"
+  ],
+  "scripts": {
+    "postinstall": "node scripts/install-projmap.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "diagram",
+    "architecture",
+    "agent-skills",
+    "rust"
+  ]
+}

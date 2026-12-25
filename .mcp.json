@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "projmap": {
-      "command": "cargo",
-      "args": ["run", "--quiet", "--", "--mcp"],
+      "command": "npx",
+      "args": ["-y", "projmap-mcp", "--mcp"],
       "cwd": "."
     }
   }

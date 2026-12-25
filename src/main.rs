@@ -41,6 +41,10 @@ struct InstallArgs {
     /// Replace an existing projmap configuration
     #[arg(long)]
     force: bool,
+
+    /// Register the package through npx instead of an absolute Rust binary
+    #[arg(long)]
+    npx: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1435,6 +1439,7 @@ fn merge_json_mcp(
     path: &Path,
     root_key: &str,
     executable: &str,
+    npx: bool,
     force: bool,
 ) -> Result<(), String> {
     let mut config = fs::read_to_string(path)
@@ -1452,21 +1457,32 @@ fn merge_json_mcp(
     if servers.contains_key("projmap") && !force {
         return Ok(());
     }
-    servers.insert(
-        "projmap".to_string(),
+    let launcher = if npx {
         if root_key == "servers" {
             json!({
                 "type": "stdio",
-                "command": executable,
-                "args": ["--mcp"]
+                "command": "npx",
+                "args": ["-y", "projmap-mcp", "--mcp"]
             })
         } else {
             json!({
-                "command": executable,
-                "args": ["--mcp"]
+                "command": "npx",
+                "args": ["-y", "projmap-mcp", "--mcp"]
             })
-        },
-    );
+        }
+    } else if root_key == "servers" {
+        json!({
+            "type": "stdio",
+            "command": executable,
+            "args": ["--mcp"]
+        })
+    } else {
+        json!({
+            "command": executable,
+            "args": ["--mcp"]
+        })
+    };
+    servers.insert("projmap".to_string(), launcher);
 
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -1495,7 +1511,7 @@ fn write_command(path: &Path) -> Result<(), String> {
         .map_err(|error| format!("write {}: {error}", path.display()))
 }
 
-fn merge_codex_config(path: &Path, executable: &str, force: bool) -> Result<(), String> {
+fn merge_codex_config(path: &Path, executable: &str, npx: bool, force: bool) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("create {}: {error}", parent.display()))?;
@@ -1506,10 +1522,15 @@ fn merge_codex_config(path: &Path, executable: &str, force: bool) -> Result<(), 
         return Ok(());
     }
 
-    let block = format!(
-        "[mcp_servers.projmap]\ncommand = \"{}\"\nargs = [\"--mcp\"]\n",
-        executable.replace('\\', "\\\\").replace('"', "\\\"")
-    );
+    let block = if npx {
+        "[mcp_servers.projmap]\ncommand = \"npx\"\nargs = [\"-y\", \"projmap-mcp\", \"--mcp\"]\n"
+            .to_string()
+    } else {
+        format!(
+            "[mcp_servers.projmap]\ncommand = \"{}\"\nargs = [\"--mcp\"]\n",
+            executable.replace('\\', "\\\\").replace('"', "\\\"")
+        )
+    };
     if text.contains(header) {
         let start = text.find(header).unwrap_or(text.len());
         let end = text[start..]
@@ -1529,8 +1550,17 @@ fn merge_codex_config(path: &Path, executable: &str, force: bool) -> Result<(), 
     fs::write(path, text).map_err(|error| format!("write {}: {error}", path.display()))
 }
 
-fn install_for_agent(agent: Agent, project: &Path, force: bool) -> Result<Vec<String>, String> {
-    let executable = executable_path()?;
+fn install_for_agent(
+    agent: Agent,
+    project: &Path,
+    npx: bool,
+    force: bool,
+) -> Result<Vec<String>, String> {
+    let executable = if npx {
+        "npx".to_string()
+    } else {
+        executable_path()?
+    };
     let mut changes = Vec::new();
     let agents = if agent == Agent::All {
         vec![
@@ -1550,7 +1580,7 @@ fn install_for_agent(agent: Agent, project: &Path, force: bool) -> Result<Vec<St
         match agent {
             Agent::Claude => {
                 let config = project.join(".mcp.json");
-                merge_json_mcp(&config, "mcpServers", &executable, force)?;
+                merge_json_mcp(&config, "mcpServers", &executable, npx, force)?;
                 let skill = project.join(".claude/skills/projmap/SKILL.md");
                 write_skill(&skill)?;
                 let command = project.join(".claude/commands/diagram.md");
@@ -1561,7 +1591,7 @@ fn install_for_agent(agent: Agent, project: &Path, force: bool) -> Result<Vec<St
             }
             Agent::Codex => {
                 let config = home.join(".codex/config.toml");
-                merge_codex_config(&config, &executable, force)?;
+                merge_codex_config(&config, &executable, npx, force)?;
                 let skill = home.join(".agents/skills/projmap/SKILL.md");
                 write_skill(&skill)?;
                 let command = home.join(".codex/prompts/diagram.md");
@@ -1572,7 +1602,7 @@ fn install_for_agent(agent: Agent, project: &Path, force: bool) -> Result<Vec<St
             }
             Agent::Copilot => {
                 let config = project.join(".vscode/mcp.json");
-                merge_json_mcp(&config, "servers", &executable, force)?;
+                merge_json_mcp(&config, "servers", &executable, npx, force)?;
                 let skill = project.join(".github/skills/projmap/SKILL.md");
                 write_skill(&skill)?;
                 let command = project.join(".github/prompts/diagram.prompt.md");
@@ -1583,7 +1613,7 @@ fn install_for_agent(agent: Agent, project: &Path, force: bool) -> Result<Vec<St
             }
             Agent::Antigravity => {
                 let config = project.join(".antigravity/mcp.json");
-                merge_json_mcp(&config, "mcpServers", &executable, force)?;
+                merge_json_mcp(&config, "mcpServers", &executable, npx, force)?;
                 let skill = project.join(".antigravity/skills/projmap/SKILL.md");
                 write_skill(&skill)?;
                 let command = project.join(".antigravity/commands/diagram.md");
@@ -1612,7 +1642,7 @@ fn main() {
     let cli = Cli::parse();
     if let Some(CliCommand::Install(args)) = cli.command {
         let project = args.project.canonicalize().unwrap_or(args.project);
-        match install_for_agent(args.agent, &project, args.force) {
+        match install_for_agent(args.agent, &project, args.npx, args.force) {
             Ok(changes) => {
                 println!("Registered projmap:");
                 for change in changes {
@@ -2011,7 +2041,8 @@ pub fn build() {}
     #[test]
     fn installer_creates_mcp_and_slash_command_for_claude() {
         let root = temp_project(&[]);
-        let changes = install_for_agent(Agent::Claude, &root, false).expect("Claude install");
+        let changes =
+            install_for_agent(Agent::Claude, &root, false, false).expect("Claude install");
         assert!(!changes.is_empty());
         assert!(root.join(".mcp.json").is_file());
         assert!(root.join(".claude/skills/projmap/SKILL.md").is_file());
@@ -2022,6 +2053,22 @@ pub fn build() {}
         assert!(command.contains("/diagram"));
         assert!(command.contains("scan_project"));
         assert!(command.contains("mermaid"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn npx_install_registers_npx_mcp_launcher() {
+        let root = temp_project(&[]);
+        install_for_agent(Agent::Claude, &root, true, true).expect("NPX Claude install");
+        let config: Value =
+            serde_json::from_str(&fs::read_to_string(root.join(".mcp.json")).expect("config"))
+                .expect("JSON config");
+        assert_eq!(config["mcpServers"]["projmap"]["command"], "npx");
+        assert_eq!(
+            config["mcpServers"]["projmap"]["args"],
+            json!(["-y", "projmap-mcp", "--mcp"])
+        );
 
         let _ = fs::remove_dir_all(&root);
     }

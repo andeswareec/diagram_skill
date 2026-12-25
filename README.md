@@ -21,20 +21,22 @@ For a one-off build and run:
 cargo run -- .
 ```
 
-Install globally:
+Run directly through npm/npx:
 
 ```bash
-cargo install --path .
+npx -y projmap-mcp --help
+npx -y projmap-mcp --mcp
+npx -y projmap-mcp --pretty .
 ```
 
-Register the executable and create the `/diagram` command for an agent:
+Register the MCP server and create the `/diagram` command for an agent:
 
 ```bash
-projmap install --agent claude --project .
-projmap install --agent codex --project .
-projmap install --agent copilot --project .
-projmap install --agent antigravity --project .
-projmap install --agent all --project .
+npx -y projmap-mcp install --npx --agent claude --project .
+npx -y projmap-mcp install --npx --agent codex --project .
+npx -y projmap-mcp install --npx --agent copilot --project .
+npx -y projmap-mcp install --npx --agent antigravity --project .
+npx -y projmap-mcp install --npx --agent all --project .
 ```
 
 Use `--force` to replace an existing `projmap` entry. The installer also writes
@@ -94,8 +96,8 @@ Example MCP client configuration:
 {
   "mcpServers": {
     "projmap": {
-      "command": "projmap",
-      "args": ["--mcp"]
+      "command": "npx",
+      "args": ["-y", "projmap-mcp", "--mcp"]
     }
   }
 }
@@ -110,7 +112,16 @@ The `scan_project` tool accepts:
 ## Install as an MCP tool in agents
 
 The MCP server is the portable integration for Claude, Codex, Copilot, Antigravity,
-and compatible clients. Install the executable once:
+and compatible clients.
+
+Recommended installation through npm/npx:
+
+```bash
+npx -y projmap-mcp --help
+npx -y projmap-mcp install --npx --agent all --project .
+```
+
+Optional native installation with Cargo:
 
 ```bash
 cargo install --git https://github.com/andeswareec/diagram_skill.git projmap
@@ -134,8 +145,8 @@ Examples of MCP configuration:
 {
   "mcpServers": {
     "projmap": {
-      "command": "projmap",
-      "args": ["--mcp"]
+      "command": "npx",
+      "args": ["-y", "projmap-mcp", "--mcp"]
     }
   }
 }
@@ -147,8 +158,8 @@ Examples of MCP configuration:
   "servers": {
     "projmap": {
       "type": "stdio",
-      "command": "projmap",
-      "args": ["--mcp"]
+      "command": "npx",
+      "args": ["-y", "projmap-mcp", "--mcp"]
     }
   }
 }

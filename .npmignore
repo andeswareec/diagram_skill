@@ -1,0 +1,8 @@
+target/
+.git/
+.arena/
+.github/
+.vscode/
+.claude/
+.agents/
+.antigravity/
