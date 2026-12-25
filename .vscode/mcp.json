@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "projmap": {
+      "type": "stdio",
+      "command": "projmap",
+      "args": ["--mcp"]
+    }
+  }
+}

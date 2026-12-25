@@ -85,6 +85,68 @@ The `scan_project` tool accepts:
 - `format`: `"json"`, `"mermaid"`, `"graphml"`, or `"dot"`
 - `no_cache`: disable the incremental cache
 
+## Install as an MCP tool in agents
+
+The MCP server is the portable integration for Claude, Codex, Copilot, Antigravity,
+and compatible clients. Install the executable once:
+
+```bash
+cargo install --git https://github.com/andeswareec/diagram_skill.git projmap
+```
+
+Confirm the installation and locate the binary:
+
+```bash
+projmap --help
+command -v projmap
+```
+
+Use the absolute binary path in agent configuration when `projmap` is not in
+the agent's `PATH`. For repository-local Claude Code configuration, this project
+already includes `.mcp.json`.
+
+Examples of MCP configuration:
+
+```json
+// Claude Code: .mcp.json
+{
+  "mcpServers": {
+    "projmap": {
+      "command": "projmap",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+```json
+// VS Code/Copilot: .vscode/mcp.json
+{
+  "servers": {
+    "projmap": {
+      "type": "stdio",
+      "command": "projmap",
+      "args": ["--mcp"]
+    }
+  }
+}
+```
+
+```toml
+# Codex: ~/.codex/config.toml
+[mcp_servers.projmap]
+command = "projmap"
+args = ["--mcp"]
+```
+
+Antigravity and other MCP-capable clients generally expose an MCP configuration
+with an `mcpServers` entry. Add the same `command: "projmap"` and
+`args: ["--mcp"]` configuration in that client's MCP settings. Restart the
+agent after changing the configuration.
+
+See [Agent installation guide](docs/agent-install.md) for Claude Desktop,
+Claude Code, Codex, VS Code/Copilot, Antigravity and optional skill wrappers.
+
 ## Incremental cache
 
 The syntax cache is stored outside the project under the user cache directory:
